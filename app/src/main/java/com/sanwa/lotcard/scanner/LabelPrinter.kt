@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  * RPP02N: ESC/POS, 203 dpi = 8 titik/mm, lebar cetak 48 mm = 384 titik).
  *
  * Kartu digambar SAMA dengan halaman web "Print Card" (label 30 × 20 mm):
- *   [kode stage + tanggal, diputar] [QR stage, diputar 90°] [produk + mesin, diputar]
+ *   [No. IPCS besar] [kode proses + tanggal] [QR stage, diputar 90°] [produk + line]  (teks diputar -90°)
  * lalu dikirim sebagai gambar:
  *  - TSPL (mode label — sama dengan setting RawBT "TSPL" yang dipakai di
  *    web; default), perintah SIZE/GAP/CLS/BITMAP/PRINT; atau
@@ -53,17 +53,26 @@ object LabelRenderer {
             textAlign = Paint.Align.CENTER
         }
 
-        // Tata letak (titik) mengikuti print-card.blade.php: kotak isi 25,9 mm
-        // di tengah label: teks stage 4,8 mm · jarak 0,5 · QR 17 mm · jarak 1 · teks produk 2,6 mm.
-        val qrSize = 17 * DOTS_PER_MM // 136
-        val left = 16
-        val stageCx = left + 19f
-        val qrX = left + 42
+        // Tata letak (titik, 8/mm) mengikuti print-card.blade.php (9 Des 2026):
+        //   [No. IPCS 3,2 mm] 0,5 [kode proses + tanggal 3,7 mm] 0,5 [QR 15 mm] 1 [produk + line 2,6 mm]
+        // Semua teks diputar -90°: saat kartu dibaca tegak, No. IPCS paling atas.
+        val qrSize = 15 * DOTS_PER_MM // 120
+        val left = 14
+        val ipcsCx = left + 12.5f
+        val stageCx = left + 25 + 4 + 15f
+        val qrX = left + 25 + 4 + 30 + 4
         val qrY = (CARD_H - qrSize) / 2
-        val prodCx = (qrX + qrSize + 8 + 10).toFloat()
+        val prodCx = qrX + qrSize + 8 + 10.5f
         val cy = CARD_H / 2f
 
-        // Kiri: kode stage + tanggal (diputar -90°, dibaca dari bawah ke atas).
+        // Paling kiri: No. IPCS besar (server lama tanpa "lot_id" → dilewati).
+        val lotId = card.optString("lot_id")
+        if (lotId.isNotBlank()) {
+            val big = Paint(paint).apply { textSize = 23f }
+            drawRotatedLines(c, big, listOf(lotId), ipcsCx, cy)
+        }
+
+        // Kode proses + tanggal (diputar -90°, dibaca dari bawah ke atas).
         drawRotatedLines(c, paint, listOf(card.optString("stage_code"), card.optString("date")), stageCx, cy)
 
         // Tengah: QR dari server (PNG yang sama dengan web), diputar 90°.
@@ -79,9 +88,11 @@ object LabelRenderer {
             }
         }
 
-        // Kanan: nama produk (+ mesin untuk stage Auto), diputar -90°.
+        // Kanan: nama produk + line ("MANUAL" untuk proses Manual), diputar -90°.
+        // Server lama tanpa "line": baris mesin hanya untuk stage Auto.
         val lines = mutableListOf(card.optString("product"))
-        if (!card.isNull("machine") && card.optString("machine").isNotBlank()) lines += card.optString("machine")
+        val line = if (card.has("line")) card.optString("line") else if (!card.isNull("machine")) card.optString("machine") else ""
+        if (line.isNotBlank()) lines += line
         drawRotatedLines(c, paint, lines, prodCx, cy)
 
         return threshold(bmp)

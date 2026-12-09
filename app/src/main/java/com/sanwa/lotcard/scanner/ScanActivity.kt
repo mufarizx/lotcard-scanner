@@ -181,7 +181,7 @@ class ScanActivity : BaseActivity() {
     private fun openPlan(raw: String) {
         // Isi QR produksi = nomor lot (mis. 26060001). Kalau QR berisi
         // alamat web, ambil bagian terakhirnya.
-        val code = raw.trim().trimEnd('/').substringAfterLast('/')
+        val code = ipcsFromScan(raw)
         if (code.isEmpty()) {
             handled.set(false)
             return
@@ -193,6 +193,17 @@ class ScanActivity : BaseActivity() {
             else -> PlanActivity::class.java
         }
         startActivity(Intent(this, target).putExtra(PlanActivity.EXTRA_CODE, code))
+    }
+
+    /**
+     * 9 Des 2026: isi QR baru "261101044-20112026-PSW-AW-FB3021-LINE11"
+     * (terbaca lengkap di Notepad/Office) → di aplikasi hanya nomor IPCS.
+     * Isi lama (nomor IPCS, turunan "261101044-3", alamat web) tetap.
+     * Sama dengan ProductionPlan::ipcsFromScan() di server.
+     */
+    private fun ipcsFromScan(raw: String): String {
+        val s = raw.trim().trimEnd('/').substringAfterLast('/')
+        return Regex("^(\\d+)-\\d{8}-").find(s)?.groupValues?.get(1) ?: s
     }
 
     private fun askManualCode() {
