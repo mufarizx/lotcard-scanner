@@ -358,6 +358,8 @@ class InputActivity : BaseActivity() {
 
         // Parameter Assembly
         json.optJSONObject("params")?.let { buildParams(it) }
+        // 17 Des 2026: Stamping (Lot Code) di Auto Inspection
+        json.optJSONObject("stamping")?.let { buildStamping(it) }
 
         // Catatan
         val (_, bn) = card()
@@ -671,19 +673,34 @@ class InputActivity : BaseActivity() {
     private fun buildParams(p: JSONObject) {
         val (_, box) = card(bg = Color.parseColor("#FEF3DC"))
         box.addView(label("Assembly Process Data", 15f, Color.parseColor("#92600A"), true))
+        // 17 Des 2026: Solder Time dalam detik (sec, boleh desimal), Oven Dry Time
+        // dalam MENIT (min). Server mengisi nilai standar untuk hasil baru.
         val fields = listOf(
             Triple("solder_temp", "Solder Temp (°C)", true),
-            Triple("solder_time", "Solder Time (detik)", false),
+            Triple("solder_time", "Solder Time (sec)", true),
             Triple("oven_dry_temp", "Oven Dry Temp (°C)", true),
-            Triple("oven_dry_time", "Oven Dry Time (detik)", false),
+            Triple("oven_dry_time", "Oven Dry Time (min)", false),
             Triple("refrigerator_temp", "Refrigerator Temp (°C)", true),
         )
         for ((key, title, decimal) in fields) {
+            if (!p.has(key)) continue
             box.addView(label(title, 12f, Color.parseColor("#374151")).apply { setPadding(0, dp(6), 0, 0) })
             val e = numberInput(p.str(key)?.let { fmtNum(it.toDoubleOrNull() ?: 0.0) }, decimal)
             params[key] = e
             box.addView(e)
         }
+        // Server lama (sebelum 17 Des 2026) masih mengirim lot_code di Assembly.
+        if (p.has("lot_code")) addLotCodeInput(box, p)
+    }
+
+    /** 17 Des 2026: Stamping (Lot Code) di Auto Inspection — sama dengan Inspection Manual. */
+    private fun buildStamping(p: JSONObject) {
+        val (_, box) = card(bg = Color.parseColor("#F0FDF4"))
+        box.addView(label("Stamping", 15f, Color.parseColor("#166534"), true))
+        addLotCodeInput(box, p)
+    }
+
+    private fun addLotCodeInput(box: LinearLayout, p: JSONObject) {
         box.addView(label("Lot Code (A–Z, tanpa I dan O)", 12f, Color.parseColor("#374151")).apply { setPadding(0, dp(6), 0, 0) })
         val lot = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
