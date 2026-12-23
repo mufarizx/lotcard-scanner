@@ -76,6 +76,22 @@ class InputActivity : BaseActivity() {
     private val params = linkedMapOf<String, EditText>()
     private var notesInput: EditText? = null
 
+    // ── 23 Des 2026: atur mesin, operator & lot material saat Auto ditentukan ──
+    // Server mengirim {"setup": {...}} bila IPCS ini baru ditentukan Auto oleh
+    // scan Leader Auto/Admin dan mesin/operatornya belum diatur.
+    private var setupMode = false
+    private var setupStage = ""
+    private var setupLineId = 0
+    private var setupOperatorId = 0
+    private val setupMats = mutableListOf<SetupMat>()
+
+    private inner class SetupMat(
+        val id: Int, val need: Double, val unit: String, val options: List<PickOption>,
+        val rowsBox: LinearLayout, val status: TextView, val maxLots: Int,
+    ) {
+        val rows = mutableListOf<LotRow>()
+    }
+
     private inner class NgRow(val view: View, val qty: EditText, val catButton: MaterialButton, val posButton: MaterialButton?) {
         var categoryId: String = ""
         var position: String = ""
@@ -118,7 +134,7 @@ class InputActivity : BaseActivity() {
         scroll = findViewById(R.id.scroll)
         btnSubmit = findViewById(R.id.btnSubmit)
         findViewById<MaterialButton>(R.id.btnRetry).setOnClickListener { load() }
-        btnSubmit.setOnClickListener { confirmAndSubmit() }
+        btnSubmit.setOnClickListener { if (setupMode) submitSetup() else confirmAndSubmit() }
         load()
     }
 
@@ -222,6 +238,12 @@ class InputActivity : BaseActivity() {
 
     // ── Gambar form ───────────────────────────────────────────────────
     private fun render(json: JSONObject) {
+        val setup = json.optJSONObject("setup")
+        if (setup != null) {
+            renderSetup(setup)
+            return
+        }
+        setupMode = false
         form = json
         content.removeAllViews()
         errorBox.visibility = View.GONE
@@ -818,6 +840,210 @@ class InputActivity : BaseActivity() {
                     else -> showMessage("Belum tersimpan", errorDetail(r.json, r.message))
                 }
                 is ApiResult.UntrustedCert -> askTrustCertificate(r) { submit(body) }
+                is ApiResult.NetworkError -> showMessage("Belum tersimpan", r.message)
+            }
+        }
+    }
+
+    // ── 23 Des 2026: form "Mulai Auto" (mesin, operator, lot material FIFO) ──
+    private fun renderSetup(su: JSONObject) {
+        setupMode = true
+        form = null
+        content.removeAllViews()
+        errorBox.visibility = View.GONE
+        setupMats.clear()
+        setupStage = su.optString("stage")
+        setupLineId = if (su.isNull("line_id")) 0 else su.optInt("line_id")
+        setupOperatorId = if (su.isNull("operator_id")) 0 else su.optInt("operator_id")
+        val lotId = su.optString("lot_id", code)
+        supportActionBar?.title = "Mulai — $lotId"
+
+        val (_, head) = card(bg = Color.parseColor("#EFF6FF"))
+        head.addView(label(lotId, 20f, Color.parseColor("#1A6FC4"), true))
+        head.addView(label(su.optString("product"), 15f, bold = true))
+        head.addView(label("${su.optString("stage_label")} · Qty OK proses sebelumnya: ${fmt(su.optInt("base_qty"))}", 13f, Color.parseColor("#374151")))
+        head.addView(label("IPCS ini dikerjakan AUTO (ditentukan oleh scan Anda). Pilih mesin & operator" +
+            (if (setupStage == "assembly") ", cek lot material," else "") + " lalu simpan untuk mulai input perolehan.", 12f, Color.parseColor("#6B7280")))
+
+        fun opts(key: String): List<PickOption> {
+            val arr = su.optJSONArray(key) ?: JSONArray()
+            return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { PickOption(it.optInt("id").toString(), it.optString("name")) } }
+        }
+        val lines = opts("lines")
+        val operators = opts("operators")
+
+        val (_, mo) = card()
+        mo.addView(label("Mesin & Operator", 15f, bold = true))
+        mo.addView(label("Mesin", 13f, Color.parseColor("#6B7280")))
+        val lineBtn = pickButton(lines.firstOrNull { it.value == setupLineId.toString() }?.label ?: "Pilih mesin")
+        lineBtn.setOnClickListener {
+            if (lines.isEmpty()) { showMessage("Mesin", "Belum ada mesin ${setupStage} aktif untuk produk ini. Tambahkan produk ke mesin di menu Line & Machine (web)."); return@setOnClickListener }
+            PickerDialog.show(this, "Pilih mesin", lines) { pick -> setupLineId = pick.value.toInt(); lineBtn.text = pick.label }
+        }
+        mo.addView(lineBtn)
+        mo.addView(label("Operator", 13f, Color.parseColor("#6B7280")))
+        val opBtn = pickButton(operators.firstOrNull { it.value == setupOperatorId.toString() }?.label ?: "Pilih operator")
+        opBtn.setOnClickListener {
+            PickerDialog.show(this, "Pilih operator", operators) { pick -> setupOperatorId = pick.value.toInt(); opBtn.text = pick.label }
+        }
+        mo.addView(opBtn)
+        mo.addView(label("Operator Auto atau Leader Auto (leader juga bisa input perolehan sendiri).", 11f, Color.parseColor("#6B7280")))
+
+        if (setupStage == "assembly") {
+            val (_, mb) = card()
+            mb.addView(label("Lot Material Assembly", 15f, bold = true))
+            val mats = su.optJSONArray("materials") ?: JSONArray()
+            if (!su.optBoolean("has_bom") || mats.length() == 0) {
+                mb.addView(label("Plan ini belum punya BOM Assembly — lot material tidak diisi.", 12f, Color.parseColor("#6B7280")))
+            } else {
+                mb.addView(label("Diisi otomatis FIFO (lot paling lama dulu) untuk kebutuhan = Qty OK × qty per pcs BOM. Boleh diubah. Stok kurang tetap bisa disimpan.", 12f, Color.parseColor("#6B7280")))
+                val maxLots = su.optInt("max_lots", 10)
+                for (i in 0 until mats.length()) {
+                    val m = mats.optJSONObject(i) ?: continue
+                    buildSetupMaterial(mb, m, maxLots)
+                }
+            }
+        }
+
+        btnSubmit.text = "Simpan & Mulai Input"
+        btnSubmit.isEnabled = lines.isNotEmpty()
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun buildSetupMaterial(parent: LinearLayout, m: JSONObject, maxLots: Int) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        parent.addView(box)
+        val unit = m.optString("unit")
+        val need = m.optDouble("need", 0.0)
+        box.addView(label("${m.optString("item_code")} — ${m.optString("item_name")}", 14f, bold = true))
+        box.addView(label("Kebutuhan ${fmtNum(need)} $unit (${fmtNum(m.optDouble("qty_per_pcs", 0.0))} / pcs)", 12f, Color.parseColor("#6B7280")))
+        val status = label("", 12f, Color.parseColor("#15803D"), true)
+        box.addView(status)
+        val lots = m.optJSONArray("lots") ?: JSONArray()
+        if (m.optBoolean("auto")) {
+            val lot = lots.optJSONObject(0)?.optString("lot_number") ?: ""
+            box.addView(label("Coil hasil Winding — lot otomatis No. IPCS $lot", 12f))
+            status.text = "Otomatis"
+            return
+        }
+        val optArr = m.optJSONArray("options") ?: JSONArray()
+        val options = (0 until optArr.length()).mapNotNull { i ->
+            optArr.optJSONObject(i)?.let { o ->
+                val tgl = if (o.isNull("moved_at")) "" else " · masuk ${o.optString("moved_at")}"
+                PickOption(o.optString("lot_number"), "${o.optString("lot_number")} (sisa ${fmtDec(o.optDouble("available", 0.0))} $unit$tgl)")
+            }
+        }
+        val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(rowsBox)
+        val mat = SetupMat(m.optInt("detail_id"), need, unit, options, rowsBox, status, maxLots)
+        setupMats += mat
+        for (i in 0 until lots.length()) {
+            val l = lots.optJSONObject(i) ?: continue
+            addSetupLotRow(mat, l.optString("lot_number"), fmtNum(l.optDouble("qty", 0.0)))
+        }
+        if (lots.length() == 0) addSetupLotRow(mat, "", "")
+        val add = smallButton("+ Lot")
+        add.setOnClickListener {
+            if (mat.rows.size >= mat.maxLots) { showMessage("Lot material", "Maksimal ${mat.maxLots} lot per material."); return@setOnClickListener }
+            addSetupLotRow(mat, "", "")
+        }
+        box.addView(add)
+        updateSetupStatus(mat)
+    }
+
+    private fun addSetupLotRow(mat: SetupMat, lot: String, qty: String) {
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val lotBtn = pickButton(if (lot.isBlank()) "Pilih lot" else lot).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f).apply { marginEnd = dp(6) }
+        }
+        val qtyIn = numberInput(qty, true, "Qty").apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val del = smallButton("Hapus").apply { setTextColor(Color.parseColor("#DC2626")) }
+        line.addView(lotBtn); line.addView(qtyIn); line.addView(del)
+        val row = LotRow(line, lotBtn, qtyIn)
+        row.lotNumber = lot
+        lotBtn.setOnClickListener {
+            if (mat.options.isEmpty()) { showMessage("Lot material", "Tidak ada lot dengan sisa stok untuk material ini."); return@setOnClickListener }
+            PickerDialog.show(this, "Pilih lot material", mat.options) { pick ->
+                row.lotNumber = pick.value
+                row.lotButton.text = pick.value
+                if (row.qty.text.toString().isBlank()) {
+                    val rest = mat.need - mat.rows.filter { it !== row }.sumOf { it.qty.text.toString().trim().toDoubleOrNull() ?: 0.0 }
+                    if (rest > 0) row.qty.setText(fmtNum(rest))
+                }
+                updateSetupStatus(mat)
+            }
+        }
+        afterChange(qtyIn) { updateSetupStatus(mat) }
+        del.setOnClickListener {
+            mat.rowsBox.removeView(line)
+            mat.rows.remove(row)
+            updateSetupStatus(mat)
+        }
+        mat.rows += row
+        mat.rowsBox.addView(line)
+    }
+
+    private fun updateSetupStatus(mat: SetupMat) {
+        val total = mat.rows.sumOf { it.qty.text.toString().trim().toDoubleOrNull()?.takeIf { q -> q > 0 } ?: 0.0 }
+        val short = Math.round((mat.need - total) * 10000) / 10000.0
+        if (short > 0) {
+            mat.status.text = "Kurang ${fmtNum(short)} ${mat.unit}"
+            mat.status.setTextColor(Color.parseColor("#B45309"))
+        } else {
+            mat.status.text = "Tercukupi (${fmtNum(total)})"
+            mat.status.setTextColor(Color.parseColor("#15803D"))
+        }
+    }
+
+    private fun submitSetup() {
+        if (setupLineId <= 0) { showMessage("Belum lengkap", "Pilih mesin terlebih dahulu."); return }
+        if (setupOperatorId <= 0) { showMessage("Belum lengkap", "Pilih operator terlebih dahulu."); return }
+        val lots = JSONObject()
+        for (mat in setupMats) {
+            val arr = JSONArray()
+            for (r in mat.rows) {
+                if (r.lotNumber.isBlank()) continue
+                val q = r.qty.text.toString().trim().replace(',', '.')
+                if (q.toDoubleOrNull() == null || q.toDouble() <= 0) {
+                    showMessage("Belum lengkap", "Isi qty untuk lot ${r.lotNumber}.")
+                    return
+                }
+                arr.put(JSONObject().put("lot_number", r.lotNumber).put("qty", q))
+            }
+            lots.put(mat.id.toString(), arr)
+        }
+        val body = JSONObject()
+            .put("stage", setupStage)
+            .put("line_id", setupLineId)
+            .put("operator_id", setupOperatorId)
+            .put("lots", lots)
+        btnSubmit.isEnabled = false
+        progress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val r = api.call("POST", "/api/mobile/input/" + Uri.encode(code) + "/setup", body)
+            progress.visibility = View.GONE
+            btnSubmit.isEnabled = true
+            when (r) {
+                is ApiResult.Response -> when {
+                    r.ok -> MaterialAlertDialogBuilder(this@InputActivity)
+                        .setTitle("Tersimpan")
+                        .setMessage(r.message)
+                        .setCancelable(false)
+                        .setPositiveButton("Lanjut input") { _, _ -> load() }
+                        .setNegativeButton("Nanti") { _, _ -> finish() }
+                        .show()
+                    r.code == 401 -> goToLogin(r.message)
+                    else -> showMessage("Belum tersimpan", errorDetail(r.json, r.message))
+                }
+                is ApiResult.UntrustedCert -> askTrustCertificate(r) { submitSetup() }
                 is ApiResult.NetworkError -> showMessage("Belum tersimpan", r.message)
             }
         }
