@@ -69,7 +69,7 @@ class PlanActivity : BaseActivity() {
             when (r) {
                 is ApiResult.Response -> when {
                     r.ok -> render(r.json, r.baseUrl)
-                    r.code == 401 -> goToLogin(r.message)
+                    r.code == 401 -> goToLogin(if (prefs.isLoggedIn) r.message else "Server meminta login untuk membuka halaman ini.")
                     else -> showError(r.message)
                 }
                 is ApiResult.UntrustedCert -> {

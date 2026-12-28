@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Kamera scanner QR. Mode (EXTRA_MODE):
- *  - MODE_VIEW  → hasil scan dibuka di PlanActivity (Lihat Data Plan, read-only)
+ *  - MODE_VIEW  → hasil scan dibuka di PlanActivity (Lihat Data Plan, read-only, boleh tanpa login)
  *  - MODE_INPUT → hasil scan dibuka di InputActivity (Input Perolehan operator)
  *  - MODE_MANUAL → hasil scan dibuka di ManualInputActivity (Input Manual Assembly/Inspection)
  *  - MODE_PRINT → hasil scan dibuka di PrintActivity (Cetak QR ke printer Bluetooth)
@@ -59,15 +59,16 @@ class ScanActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (prefs.token.isNullOrBlank()) {
-            goToLogin(null)
-            return
-        }
         mode = when (intent.getStringExtra(EXTRA_MODE)) {
             MODE_INPUT -> MODE_INPUT
             MODE_MANUAL -> MODE_MANUAL
             MODE_PRINT -> MODE_PRINT
             else -> MODE_VIEW
+        }
+        // Hanya Lihat Data yang boleh tanpa login.
+        if (mode != MODE_VIEW && !prefs.isLoggedIn) {
+            goToLogin(null)
+            return
         }
         setContentView(R.layout.activity_scan)
         setupToolbar(
@@ -111,7 +112,7 @@ class ScanActivity : BaseActivity() {
         super.onResume()
         if (!::userInfo.isInitialized) return
         handled.set(false) // siap scan lagi setelah kembali dari halaman data
-        userInfo.text = "Login: ${prefs.userName} (${prefs.userNik})"
+        userInfo.text = if (prefs.isLoggedIn) "Login: ${prefs.userName} (${prefs.userNik})" else "Tanpa login"
     }
 
     override fun onDestroy() {

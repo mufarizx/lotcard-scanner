@@ -6,7 +6,7 @@ Aplikasi Android untuk scan QR produksi dan langsung melihat data Plan dari serv
 
 ## Fitur utama (sesuai izin akun)
 
-- **Lihat Data Plan** (izin `mobile.scan`, read-only) — scan QR → data Plan lengkap.
+- **Tanpa login:** **Dashboard** dan **Lihat Data QR** (read-only) bisa dibuka siapa pun yang terhubung ke server, juga oleh semua akun yang login. Bisa ditutup di server dengan `MOBILE_GUEST_ACCESS=false` di `.env`; aplikasi lalu meminta login dan izin `mobile.dashboard` / `mobile.scan`.
 - **Input Manual** (izin `mobile.manual`: Input Manual, Operator Subcont, Admin) — scan QR → lembar Assembly/Inspection Manual: NIK, tanggal/shift, mesin & parameter per sub-proses, Total Check OK, NG per kategori + posisi, dan Lot Material Assembly (Admin juga bisa memilih/mengganti BOM). Simpan (draft) atau Simpan & Submit.
 - **Cetak QR** — scan QR Plan → label QR tiap stage (sama dengan Print Card di web, 30 × 20 mm) → cetak ke printer thermal Bluetooth 58 mm — mode label TSPL (default, sama dengan RawBT "TSPL") atau ESC/POS (dibuat untuk Iware MP-581RL, tanpa RawBT). Pair printer di Pengaturan Bluetooth HP dulu; posisi label bisa dikalibrasi di **Atur printer** (geser kanan/bawah, gap, Tes cetak).
 - **Input Perolehan** (izin `mobile.input`, untuk operator stage **Auto**) — scan QR → form yang sama dengan form scan operator di web:

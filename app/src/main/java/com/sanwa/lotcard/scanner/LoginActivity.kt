@@ -45,16 +45,20 @@ class LoginActivity : BaseActivity() {
         findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        // Pertama kali dipakai: isi alamat server dulu.
-        if (!prefs.settingsSaved && savedInstanceState == null) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
+        findViewById<MaterialButton>(R.id.btnGuest).setOnClickListener { openMain() }
     }
 
     override fun onResume() {
         super.onResume()
         val pub = prefs.publicUrl.ifBlank { "(belum diisi)" }
         serverInfo.text = "Server lokal: ${prefs.localUrl}\nServer publik: $pub"
+    }
+
+    private fun openMain() {
+        val i = Intent(this, MainActivity::class.java)
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        startActivity(i)
+        finish()
     }
 
     private fun showError(msg: String?) {
@@ -91,10 +95,7 @@ class LoginActivity : BaseActivity() {
                         prefs.backgroundAt = 0L
                         prefs.saveUser(r.json.optJSONObject("user"), n)
                         password.setText("")
-                        val i = Intent(this@LoginActivity, MainActivity::class.java)
-                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                        startActivity(i)
-                        finish()
+                        openMain()
                     } else {
                         showError(r.message)
                     }

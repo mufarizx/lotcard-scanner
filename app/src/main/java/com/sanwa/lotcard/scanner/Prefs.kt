@@ -32,6 +32,9 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_USER_NIK, "") ?: ""
         set(v) = sp.edit().putString(KEY_USER_NIK, v).apply()
 
+    /** false = tanpa login: hanya Dashboard & Lihat Data QR. */
+    val isLoggedIn: Boolean get() = !token.isNullOrBlank()
+
     /** Fitur dari server (izin role): Lihat Data Plan / Input Perolehan. */
     var canView: Boolean
         get() = sp.getBoolean(KEY_CAN_VIEW, true)

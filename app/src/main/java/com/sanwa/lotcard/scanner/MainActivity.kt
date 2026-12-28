@@ -12,7 +12,10 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 
-/** Halaman utama: pilih fitur Dashboard / Lihat Data Plan / Input Hasil Auto / Input Hasil Manual / Cetak QR (sesuai izin akun). */
+/**
+ * Halaman utama. Tanpa login: Dashboard & Lihat Data QR. Setelah login: ditambah Production /
+ * Input Hasil Auto / Input Hasil Manual / Cetak QR sesuai izin akun.
+ */
 class MainActivity : BaseActivity() {
     private lateinit var welcome: TextView
     private lateinit var cardView: MaterialCardView
@@ -21,20 +24,19 @@ class MainActivity : BaseActivity() {
     private lateinit var cardPrint: MaterialCardView
     private lateinit var cardDashboard: MaterialCardView
     private lateinit var cardProduction: MaterialCardView
-    private lateinit var noFeature: TextView
+    private lateinit var btnLogin: View
+    private lateinit var btnLogout: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (prefs.token.isNullOrBlank()) {
-            startActivity(Intent(this, LoginActivity::class.java))
-            finish()
-            return
-        }
         setContentView(R.layout.activity_main)
         setupToolbar(getString(R.string.app_name), back = false)
 
         welcome = findViewById(R.id.welcome)
-        findViewById<View>(R.id.btnLogout).setOnClickListener { confirmLogout() }
+        btnLogin = findViewById(R.id.btnLogin)
+        btnLogin.setOnClickListener { startActivity(Intent(this, LoginActivity::class.java)) }
+        btnLogout = findViewById(R.id.btnLogout)
+        btnLogout.setOnClickListener { confirmLogout() }
         cardView = findViewById(R.id.cardView)
         cardInput = findViewById(R.id.cardInput)
         cardManual = findViewById(R.id.cardManual)
@@ -43,30 +45,37 @@ class MainActivity : BaseActivity() {
         cardDashboard.setOnClickListener { startActivity(Intent(this, DashboardActivity::class.java)) }
         cardProduction = findViewById(R.id.cardProduction)
         cardProduction.setOnClickListener { startActivity(Intent(this, ProductionActivity::class.java)) }
-        noFeature = findViewById(R.id.noFeature)
 
         cardView.setOnClickListener { openScanner(ScanActivity.MODE_VIEW) }
         cardInput.setOnClickListener { openScanner(ScanActivity.MODE_INPUT) }
         cardManual.setOnClickListener { openScanner(ScanActivity.MODE_MANUAL) }
         cardPrint.setOnClickListener { openScanner(ScanActivity.MODE_PRINT) }
-        refreshMenu()
         verifySession()
+        // Pertama kali dipakai: isi alamat server dulu.
+        if (!prefs.settingsSaved && savedInstanceState == null) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::welcome.isInitialized) refreshMenu()
+        refreshMenu()
     }
 
     private fun refreshMenu() {
-        welcome.text = "Halo, ${prefs.userName}\nNIK ${prefs.userNik}"
-        cardView.visibility = if (prefs.canView) View.VISIBLE else View.GONE
-        cardInput.visibility = if (prefs.canInput) View.VISIBLE else View.GONE
-        cardManual.visibility = if (prefs.canManual) View.VISIBLE else View.GONE
-        cardPrint.visibility = if (prefs.canPrint) View.VISIBLE else View.GONE
-        cardDashboard.visibility = if (prefs.canDashboard) View.VISIBLE else View.GONE
-        cardProduction.visibility = if (prefs.canProduction) View.VISIBLE else View.GONE
-        noFeature.visibility = if (!prefs.canView && !prefs.canInput && !prefs.canManual && !prefs.canDashboard && !prefs.canProduction) View.VISIBLE else View.GONE
+        val login = prefs.isLoggedIn
+        fun show(v: View, visible: Boolean) { v.visibility = if (visible) View.VISIBLE else View.GONE }
+        welcome.text = if (login) "Halo, ${prefs.userName}\nNIK ${prefs.userNik}"
+            else "Anda belum login.\nLogin untuk input hasil dan cetak QR."
+        // Dashboard & Lihat Data QR selalu ada, dengan atau tanpa login.
+        show(cardDashboard, true)
+        show(cardView, true)
+        show(cardInput, login && prefs.canInput)
+        show(cardManual, login && prefs.canManual)
+        show(cardPrint, login && prefs.canPrint)
+        show(cardProduction, login && prefs.canProduction)
+        show(btnLogin, !login)
+        show(btnLogout, login)
     }
 
     private fun openScanner(mode: String) {
@@ -87,6 +96,7 @@ class MainActivity : BaseActivity() {
 
     /** Cek diam-diam: login masih berlaku? fitur (izin) berubah? */
     private fun verifySession() {
+        if (!prefs.isLoggedIn) return
         lifecycleScope.launch {
             val r = api.call("GET", "/api/mobile/me")
             if (r is ApiResult.Response) {
@@ -103,12 +113,13 @@ class MainActivity : BaseActivity() {
     private fun confirmLogout() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Keluar?")
-            .setMessage("Anda harus login lagi untuk memakai aplikasi ini.")
+            .setMessage("Dashboard dan Lihat Data QR tetap bisa dibuka. Untuk input hasil dan cetak QR, Anda harus login lagi.")
             .setPositiveButton("Keluar") { _, _ ->
                 lifecycleScope.launch {
                     api.call("POST", "/api/mobile/logout") // abaikan kalau server tidak terjangkau
                     Toast.makeText(this@MainActivity, "Sudah keluar.", Toast.LENGTH_SHORT).show()
-                    goToLogin(null)
+                    prefs.clearSession()
+                    refreshMenu()
                 }
             }
             .setNegativeButton("Batal", null)

@@ -28,8 +28,9 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * Menu DASHBOARD (25 Nov 2026) — isi sama dengan Dashboard web Admin
- * (data dari GET /api/mobile/dashboard, lihat MobileDashboardPresenter.php).
+ * Menu DASHBOARD, bisa dibuka tanpa login. Isi sama dengan Dashboard web Admin, tanpa kartu
+ * ringkasan Total Target / Final OK / Final NG / Final Defect Rate (juga disembunyikan di web).
+ * Data dari GET /api/mobile/dashboard, lihat MobileDashboardPresenter.php.
  */
 class DashboardActivity : BaseActivity() {
     private lateinit var content: LinearLayout
@@ -110,7 +111,7 @@ class DashboardActivity : BaseActivity() {
             when (r) {
                 is ApiResult.Response -> when {
                     r.ok -> { data = r.json; render(r.json) }
-                    r.code == 401 -> goToLogin(r.message)
+                    r.code == 401 -> goToLogin(if (prefs.isLoggedIn) r.message else "Server meminta login untuk membuka halaman ini.")
                     else -> showError(r.message)
                 }
                 is ApiResult.UntrustedCert -> askTrustCertificate(r) { load() }
@@ -136,7 +137,6 @@ class DashboardActivity : BaseActivity() {
         productId = if (j.isNull("product_id")) null else j.optString("product_id")
 
         renderFilters(j)
-        renderStats(j.optJSONObject("stats") ?: JSONObject())
         renderStages(j.optJSONArray("stages") ?: JSONArray())
         j.optJSONObject("ppic")?.let { renderPpic(it) }
         renderMaintenance(j.optJSONArray("maintenance") ?: JSONArray())
@@ -214,26 +214,6 @@ class DashboardActivity : BaseActivity() {
                 load()
             }
         }
-    }
-
-    private fun renderStats(s: JSONObject) {
-        val done = s.optInt("done_lots")
-        val rate = s.optDouble("defect_rate", 0.0)
-        val g1 = row(
-            weighted(statTile("Total Target (Qty)", fmt(s.optInt("total_qty_plan")), textMain,
-                "${s.optInt("total_plans")} plan · $done selesai", textSm), 1f, dp(8)),
-            weighted(statTile("Final OK", if (done > 0) fmt(s.optInt("total_ok")) else "—", green,
-                if (done > 0) "pcs approved" else "belum ada plan selesai", textSm), 1f),
-        )
-        val g2 = row(
-            weighted(statTile("Final NG", if (done > 0) fmt(s.optInt("total_ng")) else "—", red,
-                if (done > 0) "${num(rate)}% final defect rate" else "belum ada plan selesai", if (rate > 5) red else textSm), 1f, dp(8)),
-            weighted(statTile("Final Defect Rate", if (done > 0) "${num(rate)}%" else "—", if (rate > 5) red else green,
-                if (done > 0) "dari total produksi" else "belum ada plan selesai", textSm), 1f),
-        )
-        content.addView(g1)
-        content.addView(g2.apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(8) })
-        content.addView(space(10))
     }
 
     private fun renderStages(stages: JSONArray) {
@@ -494,18 +474,6 @@ class DashboardActivity : BaseActivity() {
         c.addView(inner)
         content.addView(c)
         return inner
-    }
-
-    private fun statTile(title: String, value: String, valueColor: Int, sub: String, subColor: Int): View {
-        val c = MaterialCardView(this).apply { radius = dp(10).toFloat(); cardElevation = dp(1).toFloat(); setCardBackgroundColor(Color.WHITE); strokeWidth = 0 }
-        c.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            addView(label(title, 12f, textSm, true))
-            addView(label(value, 22f, valueColor, true))
-            addView(label(sub, 11f, subColor))
-        })
-        return c
     }
 
     private fun chip(text: String, selected: Boolean): MaterialButton =
